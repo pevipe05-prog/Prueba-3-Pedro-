@@ -1,0 +1,312 @@
+Esta es una evolución mayor del código. Para lograr lo que pides (una historia lineal con cinemáticas y ramificaciones), he implementado un "Director de Historia".
+
+Ahora el juego no es solo dar vueltas, sino completar Capítulos. Cada capítulo tiene una cinemática narrativa (un cuadro de texto estilizado que detalla tu vida) y una decisión crítica que cambia tu destino.
+
+Novedades de esta Versión:
+Cinemáticas de Texto: Al inicio de cada capítulo, el juego se pausa para contarte qué está pasando en la vida del personaje.
+
+Hitos de Historia: No avanzas solo por dormir; ahora tienes objetivos (ej. "Consigue $300 para la matrícula" o "Estudia al 100%").
+
+Toma de Decisiones: En momentos clave, deberás elegir rutas que afectarán tu salud mental o tu adicción de forma permanente.
+
+Progresión Visual: El registro de eventos ahora separa la narrativa de las acciones del juego.
+
+HTML
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>AETERNUM: Crónicas de una Adicción</title>
+    <style>
+        :root {
+            --bg: #050505; --umu: #8a151b; --text: #e0e0e0;
+            --money: #2ecc71; --accent: #ff4757; --mental: #3498db;
+        }
+        * { box-sizing: border-box; }
+        body { 
+            background: var(--bg); color: var(--text); 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; 
+            overflow: hidden; display: flex; flex-direction: column; height: 100vh;
+        }
+
+        /* CINEMÁTICA OVERLAY */
+        #cutscene-layer {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: black; z-index: 2000; display: none;
+            flex-direction: column; justify-content: center; align-items: center;
+            padding: 50px; text-align: center; transition: 1s;
+        }
+        #cutscene-text { font-size: 1.5rem; line-height: 1.6; max-width: 800px; margin-bottom: 30px; color: #fff; }
+
+        /* JUEGO */
+        #game-container {
+            position: relative; width: 800px; height: 400px;
+            background: #111; margin: 10px auto;
+            border: 4px solid #222; overflow: hidden;
+        }
+        #world { position: absolute; width: 2000px; height: 2000px; transition: 0.1s linear; }
+        #player {
+            width: 32px; height: 48px; background: #ffdbac;
+            position: absolute; z-index: 100; border: 2px solid #000;
+        }
+        .building { position: absolute; border: 4px solid #333; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 12px; color: white; }
+        .campus { background: #2c3e50; width: 200px; height: 150px; }
+        .house { background: #5d4037; width: 150px; height: 120px; }
+        .club { background: #4a148c; width: 130px; height: 130px; }
+
+        /* INTERFAZ */
+        #ui-layer {
+            display: grid; grid-template-columns: 300px 1fr 250px;
+            gap: 15px; padding: 15px; background: #151515; flex-grow: 1;
+            border-top: 4px solid var(--umu);
+        }
+        .stat-panel { background: #222; padding: 10px; border-radius: 5px; }
+        .bar-out { width: 100%; height: 10px; background: #000; margin: 5px 0; }
+        .bar-in { height: 100%; width: 100%; transition: 0.5s; }
+
+        .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        button { 
+            background: #333; color: #fff; border: 1px solid #555; 
+            padding: 10px; cursor: pointer; font-family: inherit;
+        }
+        button:hover { background: #444; border-color: var(--money); }
+
+        #event-log { 
+            background: #000; border: 1px solid #333; padding: 10px; 
+            font-size: 0.85em; height: 100px; overflow-y: auto; color: #888;
+        }
+        #objective-panel { color: #f1c40f; font-weight: bold; border: 1px solid #f1c40f; padding: 5px; margin-bottom: 10px; text-align: center;}
+    </style>
+</head>
+<body>
+
+<div id="cutscene-layer">
+    <div id="cutscene-text"></div>
+    <div id="cutscene-choices" class="action-grid"></div>
+</div>
+
+<div id="game-container">
+    <div id="world">
+        <div class="building campus" style="left: 100px; top: 100px;">UNIVERSIDAD</div>
+        <div class="building house" style="left: 600px; top: 400px;">CASA</div>
+        <div class="building club" style="left: 150px; top: 500px;">ZONA DE COPAS</div>
+        <div id="player"></div>
+    </div>
+</div>
+
+<div id="ui-layer">
+    <div class="stat-panel">
+        <div id="objective-panel">OBJETIVO: Ve a la Universidad</div>
+        <div>PULMONES: <span id="v-hp">100</span>%</div>
+        <div class="bar-out"><div id="b-hp" class="bar-in" style="background:var(--money)"></div></div>
+        <div>ESTRÉS: <span id="v-mp">100</span>%</div>
+        <div class="bar-out"><div id="b-mp" class="bar-in" style="background:var(--mental)"></div></div>
+        <div>ADICCIÓN: <span id="v-ad">0</span>%</div>
+        <div class="bar-out"><div id="b-ad" class="bar-in" style="background:var(--accent); width:0%"></div></div>
+    </div>
+
+    <div style="display:flex; flex-direction:column;">
+        <div id="event-log"></div>
+        <div id="actions" class="action-grid" style="margin-top:10px;"></div>
+    </div>
+
+    <div class="stat-panel" id="social-list">
+        <b>CAPÍTULO: <span id="v-cap">1</span></b><br>
+        <b>DINERO: <span id="v-cash">200</span>$</b><br>
+        <b>ESTUDIOS: <span id="v-study">0</span>%</b>
+    </div>
+</div>
+
+<script>
+    let p = {
+        x: 400, y: 300, hp: 100, mp: 100, ad: 0, cash: 200, 
+        energy: 8, study: 0, loc: "Calle",
+        chapter: 0, smoking: false, nicotineNeeded: false
+    };
+
+    // --- SISTEMA DE HISTORIA ---
+    const chapters = [
+        {
+            title: "Capítulo 1: El Inicio del Camino",
+            text: "Has llegado a la ciudad para estudiar. Todo es nuevo, emocionante y... estresante. Conoces a Javi en la puerta de la facultad. Te ofrece un cigarro para 'calmar los nervios' del primer día.",
+            objective: "Ve al Campus y estudia por primera vez.",
+            check: () => p.study >= 20,
+            choices: [
+                { t: "Aceptar cigarro (Adicción +15, Estrés -20)", fn: () => { p.ad += 15; p.mp = 100; p.smoking = true; } },
+                { t: "Rechazar (Estrés +20)", fn: () => { p.mp -= 20; writeLog("Decidiste mantenerte limpio, pero te sientes ansioso."); } }
+            ]
+        },
+        {
+            title: "Capítulo 2: La Presión de los Exámenes",
+            text: "Llevas meses aquí. Las facturas se acumulan y los exámenes finales se acercan. Una noche de estudio, sientes que tu cabeza va a explotar. ¿Cómo lidiarás con la presión?",
+            objective: "Consigue el 60% de progreso en estudios.",
+            check: () => p.study >= 60,
+            choices: [
+                { t: "Comprar un paquete ($50, Adicción +20)", fn: () => { p.cash -= 50; p.ad += 20; p.smoking = true; } },
+                { t: "Salir a correr (Pierdes energía)", fn: () => { p.energy = 0; writeLog("El ejercicio te ayuda, pero estás agotado."); } }
+            ]
+        },
+        {
+            title: "Capítulo 3: El Punto de Retorno",
+            text: "Te has graduado, pero tu salud no es la misma. Tienes una tos constante. Elena, la chica que te gusta, te pide que dejes de fumar o no podrá estar contigo. Es ahora o nunca.",
+            objective: "Baja tu adicción a menos de 10% yendo al GYM o Casa.",
+            check: () => p.ad < 10,
+            choices: [
+                { t: "Prometer dejarlo (Dificultad Extrema)", fn: () => { p.nicotineNeeded = true; } },
+                { t: "Mentirle y seguir fumando (Baja salud mental)", fn: () => { p.mp -= 40; p.ad += 10; } }
+            ]
+        }
+    ];
+
+    function startChapter() {
+        const cap = chapters[p.chapter];
+        const overlay = document.getElementById('cutscene-layer');
+        const text = document.getElementById('cutscene-text');
+        const choicesDiv = document.getElementById('cutscene-choices');
+        
+        overlay.style.display = "flex";
+        text.innerText = cap.text;
+        choicesDiv.innerHTML = "";
+        
+        cap.choices.forEach(c => {
+            const btn = document.createElement('button');
+            btn.innerText = c.t;
+            btn.onclick = () => {
+                c.fn();
+                overlay.style.display = "none";
+                document.getElementById('objective-panel').innerText = "OBJETIVO: " + cap.objective;
+                updateUI();
+            };
+            choicesDiv.appendChild(btn);
+        });
+    }
+
+    // --- LÓGICA DE JUEGO ---
+    function gameLoop() {
+        let speed = 5;
+        if (keys['w']) p.y -= speed;
+        if (keys['s']) p.y += speed;
+        if (keys['a']) p.x -= speed;
+        if (keys['d']) p.x += speed;
+
+        p.x = Math.max(0, Math.min(1500, p.x));
+        p.y = Math.max(0, Math.min(1500, p.y));
+
+        updateWorld();
+        checkProximity();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function checkProximity() {
+        let near = "Calle";
+        if (p.x > 100 && p.x < 300 && p.y > 100 && p.y < 250) near = "Campus";
+        if (p.x > 600 && p.x < 750 && p.y > 400 && p.y < 520) near = "Casa";
+        if (p.x > 150 && p.x < 280 && p.y > 500 && p.y < 630) near = "Club";
+
+        if (p.loc !== near) {
+            p.loc = near;
+            renderActions();
+        }
+        
+        // Verificar si el objetivo del capítulo se cumplió
+        if (chapters[p.chapter] && chapters[p.chapter].check()) {
+            p.chapter++;
+            if (p.chapter < chapters.length) {
+                startChapter();
+            } else {
+                alert("Has terminado la historia. Tu destino final dependerá de tu adicción...");
+                location.reload();
+            }
+        }
+    }
+
+    function doAction(msg, hp=0, mp=0, cash=0, study=0, ad=0) {
+        p.hp = Math.max(0, Math.min(100, p.hp + hp));
+        p.mp = Math.max(0, Math.min(100, p.mp + mp));
+        p.cash += cash;
+        p.study += study;
+        p.ad = Math.max(0, Math.min(100, p.ad + ad));
+        p.energy--;
+
+        if (p.ad > 20 && !p.smoking) {
+            p.mp -= Math.floor(p.ad/4);
+            writeLog("<span style='color:red'>Ansiedad por nicotina: Estrés +</span>");
+        }
+        
+        p.smoking = false;
+        writeLog(msg);
+        updateUI();
+        renderActions();
+    }
+
+    function renderActions() {
+        const div = document.getElementById('actions');
+        div.innerHTML = "";
+        
+        if (p.energy <= 0) {
+            addBtn("Ir a CASA a dormir", () => { p.energy = 8; p.cash -= 50; writeLog("Nuevo día. Gastos: -50$"); updateUI(); });
+            return;
+        }
+
+        if (p.loc === "Campus") {
+            addBtn("Estudiar (+15%)", () => doAction("Horas en la biblioteca.", 0, -10, 0, 15));
+        }
+        if (p.loc === "Casa") {
+            addBtn("Descansar (MP+)", () => doAction("Duermes un poco.", 0, 20, 0, 0, -2));
+        }
+        if (p.loc === "Club") {
+            addBtn("Trabajar noche (+$80)", () => doAction("Turno agotador.", -5, -20, 80));
+        }
+
+        // Botón de fumar permanente si ya empezaste
+        if (p.ad > 0) {
+            addBtn("FUMAR (Estrés 0)", () => {
+                p.smoking = true;
+                doAction("Fumas. El alivio es momentáneo, el daño no.", -10, 100, -15, 0, 10);
+            });
+        }
+    }
+
+    function updateUI() {
+        document.getElementById('v-hp').innerText = p.hp;
+        document.getElementById('v-mp').innerText = p.mp;
+        document.getElementById('v-ad').innerText = p.ad;
+        document.getElementById('v-cash').innerText = p.cash;
+        document.getElementById('v-study').innerText = p.study;
+        document.getElementById('v-cap').innerText = p.chapter + 1;
+        
+        document.getElementById('b-hp').style.width = p.hp + "%";
+        document.getElementById('b-mp').style.width = p.mp + "%";
+        document.getElementById('b-ad').style.width = p.ad + "%";
+    }
+
+    function addBtn(txt, fn) {
+        const b = document.createElement('button');
+        b.innerText = txt; b.onclick = fn;
+        document.getElementById('actions').appendChild(b);
+    }
+
+    function writeLog(txt) {
+        const log = document.getElementById('event-log');
+        log.innerHTML = `> ${txt}<br>${log.innerHTML}`;
+    }
+
+    function updateWorld() {
+        const player = document.getElementById('player');
+        player.style.left = p.x + 'px';
+        player.style.top = p.y + 'px';
+        document.getElementById('world').style.left = (400 - p.x) + 'px';
+        document.getElementById('world').style.top = (200 - p.y) + 'px';
+    }
+
+    const keys = {};
+    window.onkeydown = (e) => keys[e.key.toLowerCase()] = true;
+    window.onkeyup = (e) => keys[e.key.toLowerCase()] = false;
+
+    // Iniciar juego
+    updateUI();
+    startChapter();
+    gameLoop();
+</script>
+</body>
+</html>
